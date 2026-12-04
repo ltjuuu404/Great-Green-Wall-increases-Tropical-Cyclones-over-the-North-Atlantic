@@ -6,17 +6,17 @@ Figure source data and Python scripts for Figures 1–11 and S1–S8 of the Grea
 
 From the package directory, install the dependencies with `python -m pip install -r requirements.txt` and run `python figure8/figure8.py`. The script resolves its inputs relative to its own location and writes Figures F08.pdf, F08.svg, F08.png and F08.jpg to `figure8/outputs/`. The maps use the bundled Natural Earth files. [Offline basemaps](map_data/)
 
-To rebuild the annual fields, regional means and confidence intervals from the supplied monthly terms, run `python figure8/prepare_gpi.py` before plotting. The source files contain both model configurations’ monthly physical inputs on their respective native grids. The optional `figure8/collect_monthly_terms.py` assembles these inputs from the study’s larger CAM and component archives.
+To rebuild the annual fields, regional means and t-test statistics from the supplied monthly terms, run `python figure8/prepare_gpi.py` before plotting. The source files contain both model configurations’ monthly physical inputs on their respective native grids. The optional `figure8/collect_monthly_terms.py` assembles these inputs from the study’s larger CAM and component archives.
 
 | Figure 8 input | Contents |
 | --- | --- |
 | [Coupled monthly terms](figure8/F08_JAS_coupled_monthly_terms.nc) and [uncoupled monthly terms](figure8/F08_JAS_uncoupled_monthly_terms.nc) | Native-grid July, August and September fields for 30 years of each CTL and GGW integration, including 600 hPa relative humidity, potential intensity, 200–850 hPa shear, 500 hPa zonal-wind gradient and pressure velocity, and 850 hPa absolute vorticity. |
 | [Ocean mask](figure8/F08_ocean_mask.nc) | Ocean grid cells where annual climatological SST exceeds 25 °C in either coupled integration. |
 | [Annual GPI fields](figure8/F08_JAS_annual_gpi.nc) | Annual JAS DGPI and ENGPI on the common comparison grid, original integration years and masks. These fields supply the six maps. |
-| [MDR annual series](figure8/F08_MDR_annual_gpi.csv) | Arithmetic means across the 129 common ocean cells in 10–20°N, 70–17.5°W. Each row is one integration year. |
-| [Response statistics](figure8/F08_MDR_response_statistics.csv) | GGW minus CTL in each configuration, 95% confidence intervals, and the direct comparison of the two responses for each index. |
+| [MDR annual series](figure8/F08_MDR_annual_gpi.csv) | Arithmetic means across the 129 common ocean cells in 10–20°N, 70–17.5°W. Each row is one integration year and supplies one point per index in panel (g). |
+| [Response statistics](figure8/F08_MDR_response_statistics.csv) | GGW minus CTL in each configuration, the difference between the two responses, 95% confidence intervals, and raw two-sided t-test p values. |
 
-Both indices are evaluated for each physical calendar month before the three monthly indices are averaged. For DGPI, the power on the 500 hPa pressure-velocity term is 3.3. The bars show each configuration’s mean JAS response. The two bracketed tests compare the coupled response with the uncoupled response using independent model-year means, Welch–Satterthwaite degrees of freedom and a Holm correction across the two indices. Error bars are pointwise 95% confidence intervals. OWZ tracking was performed for the coupled runs. Figure 8 quantifies the environments of the two configurations using GPI.
+Both indices are evaluated for each physical calendar month before the three monthly indices are averaged. For DGPI, the power on the 500 hPa pressure-velocity term is 3.3. The violins show the distribution of 30 annual JAS MDR means per integration. Colored dots represent model years and white circles mark integration means. Short brackets compare GGW and CTL within each configuration using two-sided Welch t-tests. Long brackets report the raw two-sided p values for the difference between the two GGW responses using Welch–Satterthwaite degrees of freedom. The tests use model years as independent samples. OWZ tracking was performed for the coupled runs. Figure 8 quantifies the environments of the two configurations using GPI.
 
 ## Figure 7 provenance
 

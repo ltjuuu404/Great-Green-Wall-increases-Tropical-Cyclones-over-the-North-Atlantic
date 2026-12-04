@@ -36,6 +36,7 @@ def annual_indices(source, grid):
 
 def welch_contrast(samples, signs):
     """Welch–Satterthwaite CI and two-sided test for a linear contrast of means."""
+    # For two groups with signs 1 and -1, this is Welch's two-sample t-test.
     n = np.array([len(x) for x in samples])
     if not np.all(n == 30):
         raise ValueError("Each independent integration must provide 30 JAS means")
@@ -71,12 +72,7 @@ def summarize(ds):
             contrasts.append(dict(index=index, contrast=mode, **welch_contrast(samples, [1,-1])))
         contrasts.append(dict(index=index, contrast="Coupled minus uncoupled response",
                               **welch_contrast(ordered, [-1,1,1,-1])))
-    stats = pd.DataFrame(contrasts)
-    # The two bracketed interaction tests constitute the planned family.
-    ii = stats.loc[stats.contrast.eq("Coupled minus uncoupled response")].sort_values("p_raw").index
-    stats["p_holm"] = np.nan
-    stats.loc[ii,"p_holm"] = np.minimum(1., np.maximum.accumulate(stats.loc[ii,"p_raw"].to_numpy() * [2,1]))
-    return rows, stats
+    return rows, pd.DataFrame(contrasts)
 
 
 def main():

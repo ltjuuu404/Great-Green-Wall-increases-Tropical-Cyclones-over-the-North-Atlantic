@@ -7,7 +7,8 @@ import cartopy.feature as cfeature
 from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
-from matplotlib.patches import Rectangle
+from matplotlib.colors import to_rgba
+from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import AutoMinorLocator, NullLocator
 import numpy as np
 import pandas as pd
@@ -26,11 +27,13 @@ LON_TICKS, LAT_TICKS = (-90,-10,30), (0,35,20)  # start, end, step
 MAP_MINOR_COUNT, GPI_MINOR_COUNT = 0, 0  # optional divisions; minor marks stay hidden
 SHOW_MAP_GRID = False  # retain the R2 map style
 CBAR_RATIO, CBAR_HEIGHT_RATIO, CBAR_GAP = 0.80, 0.06, 7.0
-ROW_GAP, BAR_GAP, BAR_HEIGHT, BOTTOM = 14.5, 14.5, 42.0, 8.5
+ROW_GAP, VIOLIN_GAP, VIOLIN_HEIGHT = 14.5, 14.5, 49.0
+MAP_BOTTOM, VIOLIN_BOTTOM = 8.5, 14.0
 RESPONSE_LEVELS = np.linspace(-1, 1, 11)
 ABSOLUTE_LEVELS = np.linspace(0, 5, 11)
-GPI_RANGE, GPI_TICKS = (-0.4,1.34), (-0.4,1.2,0.4)
-COLORS = {"Uncoupled":"#4B98C7", "Coupled":"#E38039"}
+GPI_RANGE, GPI_TICKS = (1.0, 7.0), (1.0, 7.0, 1.0)
+EXPERIMENT_COLORS = {"CTL": "#377EB8", "GGW": "#DE732C"}
+VIOLIN_WIDTH = 0.53
 MDR = (-70., -17.5, 10., 20.)
 SHOW_FIGURE = False
 
@@ -77,36 +80,65 @@ def make_map(fig, rect, cbar_rect, field, title, difference):
     cax.tick_params(which="minor",length=0)
 
 
-def draw_responses(ax, table):
-    positions=np.array([0.,1.16])
-    offset=0.19
-    yspan=GPI_RANGE[1]-GPI_RANGE[0]
+def mark_test(ax, left, right, height, p_value, prefix=""):
+    hook = (GPI_RANGE[1] - GPI_RANGE[0]) * 0.021
+    ax.plot([left, left, right, right], [height-hook, height, height, height-hook],
+            color="black", linewidth=BORDER, zorder=5)
+    ax.annotate(f"{prefix}p = {p_value:.3g}", xy=((left+right)/2, height),
+                xytext=(0, 2), textcoords="offset points", ha="center", va="bottom",
+                bbox=dict(facecolor="white", edgecolor="none", pad=0.4), zorder=6)
+
+
+def draw_violins(ax, annual, statistics):
+    configurations = ("Uncoupled", "Coupled")
+    indexes = ("DGPI", "ENGPI")
+    pair_centres = np.array([[0., 1.65], [3.95, 5.60]])
+    offset = 0.38
+    yspan = GPI_RANGE[1] - GPI_RANGE[0]
+    rng = np.random.default_rng(8)
+    groups = {key: group.sort_values("model_year")
+              for key, group in annual.groupby(["configuration", "experiment"])}
     ax.set_axisbelow(True)
     ax.grid(axis="y",which="major",color="0.63",linestyle="--",linewidth=0.5)
-    ax.axhline(0,linewidth=BORDER,color="black",zorder=1)
-    for sign,mode in [(-1,"Uncoupled"),(1,"Coupled")]:
-        rows=table.xs(mode,level="contrast").loc[["DGPI","ENGPI"]]
-        center=rows.estimate.to_numpy()
-        ci=np.vstack([center-rows.ci_low.to_numpy(),rows.ci_high.to_numpy()-center])
-        x=positions+sign*offset
-        ax.bar(x,center,width=0.31,color=COLORS[mode],edgecolor="black",linewidth=BORDER,
-               label=mode,zorder=2)
-        ax.errorbar(x,center,yerr=ci,fmt="none",ecolor="black",elinewidth=1,
-                    capsize=3.4,capthick=1,zorder=3)
-    for i,name in enumerate(["DGPI","ENGPI"]):
-        group=table.loc[name]
-        top=group.loc[["Uncoupled","Coupled"],"ci_high"].max()+0.09*yspan
-        x=positions[i]
-        ax.plot([x-offset,x-offset,x+offset,x+offset],[top-0.04*yspan,top,top,top-0.04*yspan],
-                color="black",linewidth=BORDER)
-        p=group.loc["Coupled minus uncoupled response","p_holm"]
-        ax.text(x,top+0.014*yspan,f"p = {p:.4f}",va="bottom",ha="center",
-                bbox=dict(facecolor="white",edgecolor="none",pad=0.4))
-    ax.legend(loc="lower right",bbox_to_anchor=(1.005,1.01),ncol=2,
+    for index, centres in zip(indexes, pair_centres):
+        pair_heights = []
+        for configuration, centre in zip(configurations, centres):
+            pair_values = []
+            for experiment, position in zip(EXPERIMENT_COLORS, centre + np.array([-offset, offset])):
+                group = groups[configuration, experiment]
+                values = group[index].to_numpy()
+                if len(values) != 30 or not np.isfinite(values).all() or group.model_year.nunique() != 30:
+                    raise ValueError(f"Expected 30 annual {index} values for {configuration} {experiment}")
+                color = EXPERIMENT_COLORS[experiment]
+                violin = ax.violinplot(values, positions=[position], widths=VIOLIN_WIDTH,
+                                       bw_method="scott", showextrema=False)["bodies"][0]
+                violin.set_alpha(None)
+                violin.set_facecolor(to_rgba(color, 0.42))
+                violin.set_edgecolor("black")
+                violin.set_linewidth(BORDER)
+                # Only the display positions are jittered. The y values are the model years' JAS means.
+                jitter = rng.uniform(-0.07, 0.07, size=values.size)
+                ax.scatter(position+jitter, values, s=6, color=color, alpha=0.75,
+                           linewidths=0, zorder=3)
+                ax.scatter(position, values.mean(), s=25, facecolor="white", edgecolor="black",
+                           linewidth=BORDER, zorder=4)
+                pair_values.append(values)
+            height = max(values.max() for values in pair_values) + 0.04*yspan
+            p_value = statistics.loc[(index, configuration), "p_raw"]
+            mark_test(ax, centre-offset, centre+offset, height, p_value)
+            pair_heights.append(height)
+        response_p = statistics.loc[(index, "Coupled minus uncoupled response"), "p_raw"]
+        mark_test(ax, centres[0]-offset, centres[-1]+offset, max(pair_heights)+0.12*yspan,
+                  response_p, prefix="Response difference, ")
+        ax.annotate(index, xy=(centres.mean(), 0), xycoords=ax.get_xaxis_transform(),
+                    xytext=(0, -19), textcoords="offset points", ha="center", va="top")
+    handles = [Patch(facecolor=to_rgba(color, 0.42), edgecolor="black", linewidth=BORDER,
+                     label=experiment) for experiment, color in EXPERIMENT_COLORS.items()]
+    ax.legend(handles=handles,loc="lower right",bbox_to_anchor=(1.005,1.01),ncol=2,
               columnspacing=1.0,handlelength=1.25,handletextpad=0.35,borderaxespad=0,
               facecolor="white",frameon=False)
-    ax.set_xlim(-0.59,positions[-1]+0.59)
-    ax.set_xticks(positions,labels=["DGPI","ENGPI"])
+    ax.set_xlim(pair_centres[0,0]-0.9, pair_centres[-1,-1]+0.9)
+    ax.set_xticks(pair_centres.ravel(), labels=configurations*len(indexes))
     ax.set_ylim(*GPI_RANGE)
     ax.set_yticks(ticks(GPI_TICKS))
     ax.yaxis.set_minor_locator(AutoMinorLocator(GPI_MINOR_COUNT+1) if GPI_MINOR_COUNT else NullLocator())
@@ -115,8 +147,8 @@ def draw_responses(ax, table):
     ax.tick_params(which="minor",length=0)
     for spine in ax.spines.values():
         spine.set_linewidth(BORDER)
-    ax.set_ylabel("GGW − CTL",labelpad=1.5)
-    ax.set_title("(g) MDR-mean GPI response",loc="left",fontsize=TITLE_SIZE,fontweight="bold",pad=5)
+    ax.set_ylabel("Index value",labelpad=1.5)
+    ax.set_title("(g) MDR-mean GPI",loc="left",fontsize=TITLE_SIZE,fontweight="bold",pad=5)
 
 
 def map_panels(annual):
@@ -160,8 +192,10 @@ def main():
     height=width*(LAT_RANGE[1]-LAT_RANGE[0])/(LON_RANGE[1]-LON_RANGE[0])
     cbar_height=CBAR_HEIGHT_RATIO*height
     row=height+CBAR_GAP+cbar_height+ROW_GAP
-    extra=BAR_GAP+BAR_HEIGHT if FIGURE_TYPE=="response" else 0
-    total=TOP+(nrows-1)*row+height+CBAR_GAP+cbar_height+BOTTOM+extra
+    show_violins = FIGURE_TYPE == "response"
+    extra = VIOLIN_GAP + VIOLIN_HEIGHT if show_violins else 0
+    bottom_margin = VIOLIN_BOTTOM if show_violins else MAP_BOTTOM
+    total=TOP+(nrows-1)*row+height+CBAR_GAP+cbar_height+bottom_margin+extra
     fig=plt.figure(figsize=(FIG_WIDTH/25.4,total/25.4))
     def rectangle(x,y,w,h):
         return [x/FIG_WIDTH,y/total,w/FIG_WIDTH,h/total]
@@ -173,15 +207,18 @@ def main():
         make_map(fig,rectangle(left,bottom,width,height),
                  rectangle(left+(width-cbw)/2,bottom-CBAR_GAP-cbar_height,cbw,cbar_height),
                  field,title,difference)
-    if FIGURE_TYPE=="response":
-        table=pd.read_csv(HERE/"F08_MDR_response_statistics.csv").set_index(["index","contrast"])
-        ax=fig.add_axes(rectangle(LEFT,BOTTOM,2*width+GAP_X,BAR_HEIGHT))
-        draw_responses(ax,table)
+    if show_violins:
+        annual = pd.read_csv(HERE/"F08_MDR_annual_gpi.csv")
+        statistics = pd.read_csv(HERE/"F08_MDR_response_statistics.csv").set_index(["index","contrast"])
+        ax = fig.add_axes(rectangle(LEFT, bottom_margin, 2*width+GAP_X, VIOLIN_HEIGHT))
+        draw_violins(ax, annual, statistics)
     OUTPUT.mkdir(exist_ok=True)
     stem="F08" if FIGURE_TYPE=="response" else "F08_"+FIGURE_TYPE
     for ext in ["pdf","svg","png","jpg"]:
         options={"pil_kwargs":{"quality":95}} if ext=="jpg" else {}
-        fig.savefig(OUTPUT/f"{stem}.{ext}",dpi=DPI,facecolor="white",**options)
+        temporary = OUTPUT/f"{stem}.tmp.{ext}"
+        fig.savefig(temporary,dpi=DPI,facecolor="white",**options)
+        temporary.replace(OUTPUT/f"{stem}.{ext}")
     if SHOW_FIGURE:
         plt.show()
     else:
