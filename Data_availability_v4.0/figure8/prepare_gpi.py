@@ -1,5 +1,6 @@
-"""Build the annual JAS GPI maps, MDR means and planned contrasts for Figure 8."""
+"""Rebuild the MDR annual series for the archived R2 Figure 8."""
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -7,26 +8,42 @@ from scipy.stats import t
 
 HERE = Path(__file__).resolve().parent
 MDR = dict(lon=slice(-70.0, -17.5), lat=slice(10.0, 20.0))
-MODELS = ("Uncoupled", "Coupled")
+MONTHS = {"Uncoupled": (7, 8, 9), "Coupled": (6, 7, 8)}
+TERMS_FILES = {
+    "Uncoupled": "F08_uncoupled_JAS_monthly_terms.nc",
+    "Coupled": "F08_coupled_JJA_monthly_terms.nc",
+}
 INDICES = ("dgpi", "engpi")
 
 
-def annual_indices(source, grid):
-    if list(source.month.values) != [7, 8, 9] or source.sizes["year_index"] != 30:
-        raise ValueError("Expected 30 complete July–September seasons")
-    if source.rh600.attrs.get("pressure_hPa") != 600:
-        raise ValueError("Figure 7 reconstruction requires 600 hPa relative humidity")
+def load_r2_maps():
+    coupled = xr.load_dataset(HERE / "F08_coupled_gpi_reference.nc")
+    uncoupled = xr.load_dataset(HERE / "F08_gpi_experiment_inputs.nc")
+    return coupled, uncoupled
+
+
+def select_coupled_grid(field, grid):
+    """Select the original coupled coordinates of the R2 comparison grid."""
+    coord_names = {name: name.split("_")[0] for name in field.dims}
+    return field.reset_coords(drop=True).rename(coord_names).sel(lat=grid.lat, lon=grid.lon)
+
+
+def annual_indices(source, grid, configuration):
+    if tuple(source.month.values) != MONTHS[configuration] or source.sizes["year_index"] != 30:
+        raise ValueError(f"Expected 30 complete R2 seasons for {configuration}")
+    if source.rh700.attrs.get("pressure_hPa") != 700:
+        raise ValueError("R2 Figure 8 requires 700 hPa relative humidity")
+    if not np.all(np.diff(source.model_year.values, axis=1) == 1):
+        raise ValueError(f"Expected consecutive integration years for {configuration}")
     d = source.astype("float64")
-    # Apply the historical equations to each monthly native-grid field.
     with np.errstate(invalid="ignore"):
-        dgpi = ((2 + .1*d.vs)**-1.7 * (5.5 - 1.e5*d.dudy500)**2.3
-                * (5 - 20*d.omega500)**3.3 * (5.5 + abs(1.e5*d.eta_dgpi))**2.4
+        dgpi = ((2 + 0.1*d.vs)**-1.7 * (5.5 - 1e5*d.dudy500)**2.3
+                * (5 - 20*d.omega500)**3.3 * (5.5 + abs(1e5*d.eta_dgpi))**2.4
                 * np.exp(-11.8) - 1)
-        engpi = ((1.e5 * abs(d.eta_engpi))**1.5 * (d.rh600/50.)**3
-                 * (d.pi/70.)**3 * (1 + .1*d.vs_engpi)**-2)
+        engpi = ((1e5 * abs(d.eta_engpi))**1.5 * (d.rh700/50)**3
+                 * (d.pi/70)**3 * (1 + 0.1*d.vs_engpi)**-2)
     annual = xr.Dataset({"dgpi": dgpi, "engpi": engpi}).mean("month", skipna=False)
-    native_is_target = (np.isin(grid.lat, annual.lat).all() and np.isin(grid.lon, annual.lon).all())
-    if native_is_target:
+    if configuration == "Coupled":
         result = annual.sel(lat=grid.lat, lon=grid.lon)
     else:
         result = annual.interp(lat=grid.lat, lon=grid.lon, method="linear")
@@ -34,71 +51,107 @@ def annual_indices(source, grid):
     return result
 
 
+def check_archived_means(d, name, coupled, uncoupled):
+    """Use the original map support and check all four reconstructed climatologies."""
+    old_c_ctl = select_coupled_grid(coupled[f"{name}_ctrl"], uncoupled)
+    old_c_response = select_coupled_grid(coupled[f"{name}_diff"], uncoupled)
+    old_u_response = uncoupled[f"{name}_noncoupled_response"]
+    mask = (np.isfinite(old_c_response) & np.isfinite(old_u_response)
+            & uncoupled.paper_sst25_ocean_mask.astype(bool))
+    if not bool(mask.any()) or not bool(np.isfinite(d).all(("year_index", "experiment", "configuration")).where(mask, True).all()):
+        raise ValueError(f"Missing annual values on R2 {name.upper()} map cells")
+    references = {
+        "Coupled": (old_c_ctl, old_c_ctl.astype("float64") + old_c_response.astype("float64")),
+        "Uncoupled": (uncoupled[f"{name}_noncoupled_ctl"], uncoupled[f"{name}_noncoupled_ggw"]),
+    }
+    for configuration, fields in references.items():
+        avgs = d.sel(configuration=configuration).mean("year_index", skipna=False)
+        for experiment, reference in zip(("CTL", "GGW"), fields):
+            actual = avgs.sel(experiment=experiment).where(mask)
+            expected = reference.where(mask)
+            np.testing.assert_allclose(actual, expected, atol=3e-6, rtol=0,
+                                       err_msg=f"{name.upper()} {configuration} {experiment} vs R2 map")
+        response = avgs.sel(experiment="GGW") - avgs.sel(experiment="CTL")
+        reference = old_c_response if configuration == "Coupled" else old_u_response
+        np.testing.assert_allclose(response.where(mask), reference.where(mask), atol=3e-6, rtol=0,
+                                   err_msg=f"{name.upper()} {configuration} response vs R2 map")
+        max_error = float(abs(response - reference).where(mask).max())
+        print(f"{name.upper()} {configuration}: {int(mask.sum())} mapped cells, "
+              f"max archived response difference {max_error:.3g}", flush=True)
+    return mask
+
+
 def welch_contrast(samples, signs):
-    """Welch–Satterthwaite CI and two-sided test for a linear contrast of means."""
-    # For two groups with signs 1 and -1, this is Welch's two-sample t-test.
-    n = np.array([len(x) for x in samples])
+    """Two-sided t-test and pointwise 95% CI for a contrast of independent means."""
+    n = np.array([len(values) for values in samples])
     if not np.all(n == 30):
-        raise ValueError("Each independent integration must provide 30 JAS means")
-    terms = np.array([x.var(ddof=1) for x in samples]) / n * np.square(signs)
-    estimate = float(np.dot(signs, [x.mean() for x in samples]))
+        raise ValueError("Each integration must provide 30 seasonal means")
+    terms = np.array([values.var(ddof=1) for values in samples]) / n * np.square(signs)
+    estimate = float(np.dot(signs, [values.mean() for values in samples]))
     se = np.sqrt(terms.sum())
     df = terms.sum()**2 / np.sum(terms**2/(n-1))
-    half = t.ppf(.975, df) * se
+    half = t.ppf(0.975, df) * se
     return dict(estimate=estimate, ci_low=estimate-half, ci_high=estimate+half,
                 df=df, p_raw=2*t.sf(abs(estimate/se), df))
 
 
 def summarize(ds):
     inside = ds.sel(**MDR)
-    regions = {}
+    series = xr.Dataset()
     for index in INDICES:
-        valid = inside[index+"_mask"].astype(bool)
-        if not valid.any():
-            raise ValueError("Empty MDR mask")
-        regions[index.upper()] = inside[index].where(valid).mean(("lat","lon"), skipna=True)
-    series = xr.Dataset(regions)
+        valid = inside[f"{index}_mask"].astype(bool)
+        if not bool(valid.any()):
+            raise ValueError(f"No {index.upper()} ocean cells inside the MDR")
+        series[index.upper()] = inside[index].where(valid).mean(("lat", "lon"), skipna=True)
     series["model_year"] = ds.model_year
-    rows = series.to_dataframe().reset_index()[["configuration","experiment","model_year","DGPI","ENGPI"]]
-    if rows.isna().any().any() or rows.duplicated(["configuration","experiment","model_year"]).any():
-        raise ValueError("Incomplete or duplicate season")
+    rows = series.to_dataframe().reset_index()[["configuration", "experiment", "model_year", "DGPI", "ENGPI"]]
+    if rows.isna().any().any() or rows.duplicated(["configuration", "experiment", "model_year"]).any():
+        raise ValueError("Missing or duplicate model year")
     contrasts = []
     for index in ("DGPI", "ENGPI"):
-        groups = {(mode,run): part[index].to_numpy() for (mode,run),part in rows.groupby(["configuration","experiment"])}
+        groups = {key: part[index].to_numpy()
+                  for key, part in rows.groupby(["configuration", "experiment"])}
         ordered = []
-        for mode in MODELS:
-            samples = [groups[mode,"GGW"], groups[mode,"CTL"]]
+        for configuration in MONTHS:
+            samples = [groups[configuration, "GGW"], groups[configuration, "CTL"]]
             ordered.extend(samples)
-            contrasts.append(dict(index=index, contrast=mode, **welch_contrast(samples, [1,-1])))
+            contrasts.append(dict(index=index, contrast=configuration, **welch_contrast(samples, [1, -1])))
         contrasts.append(dict(index=index, contrast="Coupled minus uncoupled response",
-                              **welch_contrast(ordered, [-1,1,1,-1])))
+                              **welch_contrast(ordered, [-1, 1, 1, -1])))
     return rows, pd.DataFrame(contrasts)
 
 
 def main():
-    with xr.open_dataset(HERE/"F08_ocean_mask.nc") as s:
-        mask = s["paper_sst25_ocean_mask"].load().astype(bool)
+    coupled, uncoupled = load_r2_maps()
     groups = []
-    for model in MODELS:
-        with xr.open_dataset(HERE/f"F08_JAS_{model.lower()}_monthly_terms.nc") as src:
-            groups.append(annual_indices(src,mask).load())
-    ds = xr.concat(groups, pd.Index(MODELS,name="configuration"), join="exact")
-    for name in INDICES:
-        keep = mask & np.isfinite(ds[name]).all(("year_index","experiment","configuration"))
-        ds[name+"_mask"] = keep.astype("int8")
-        ds[name] = ds[name].where(keep)
-        ds[name].attrs.update(units="1", season="JAS")
-    ds.attrs.update(season="physical July–September", months="7,8,9", rh_hpa=600,
-                    omega_exponent=3.3, MDR="10–20 N, 70–17.5 W, inclusive grid centres",
-                    aggregation="monthly indices on native grids; equal mean of three months; annual values on common grid; equal grid-cell weights in MDR",
-                    mask="fixed annual climatological SST >25 degC in either coupled run; ocean and valid in all four cases and all years")
+    for configuration, filename in TERMS_FILES.items():
+        with xr.open_dataset(HERE / filename) as source:
+            groups.append(annual_indices(source, uncoupled, configuration).load())
+    ds = xr.concat(groups, pd.Index(list(MONTHS), name="configuration"), join="exact")
+    for index in INDICES:
+        mask = check_archived_means(ds[index], index, coupled, uncoupled)
+        ds[f"{index}_mask"] = mask.astype("int8")
+        ds[index] = ds[index].where(mask)
+        ds[index].attrs.update(units="1")
+    ds["season_month"] = (("configuration", "season_month_index"),
+                          np.asarray(list(MONTHS.values()), dtype="int8"))
+    ds.attrs.update(
+        rh_hpa=700,
+        omega_exponent=3.3,
+        MDR="10–20 N, 70–17.5 W, inclusive grid centres",
+        coupled_season="Physical June–August; legacy end-stamped July–September selection",
+        uncoupled_season="Physical July–September selected from the averaging intervals",
+        aggregation="Equal average of the three monthly indices, then equal weights over the R2 MDR ocean cells",
+        mask="Common valid ocean cells from archived R2 maps on the comparison grid",
+    )
     series, stats = summarize(ds)
-    ds.to_netcdf(HERE/"F08_JAS_annual_gpi.nc",encoding={n:{"zlib":True,"complevel":3} for n in INDICES})
-    series.to_csv(HERE/"F08_MDR_annual_gpi.csv",index=False,float_format="%.12g")
-    stats.to_csv(HERE/"F08_MDR_response_statistics.csv",index=False,float_format="%.12g")
-    print(series.groupby(["configuration","experiment"])[["DGPI","ENGPI"]].mean().to_string())
+    ds.to_netcdf(HERE / "F08_R2_annual_gpi.nc",
+                 encoding={name: {"zlib": True, "complevel": 3} for name in INDICES})
+    series.to_csv(HERE / "F08_MDR_annual_gpi.csv", index=False, float_format="%.12g")
+    stats.to_csv(HERE / "F08_MDR_response_statistics.csv", index=False, float_format="%.12g")
+    print(series.groupby(["configuration", "experiment"])[["DGPI", "ENGPI"]].mean().to_string())
     print(stats.to_string(index=False))
-    print("MDR cells",[(n,int(ds[n+"_mask"].sel(**MDR).sum())) for n in INDICES])
+    print("MDR cells:", {name: int(ds[f"{name}_mask"].sel(**MDR).sum()) for name in INDICES})
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Render Figure 8 from script-relative source data. Change FIGURE_TYPE for optional four-map views."""
+"""Render the R2 Figure 8 maps and annual MDR violin plots from local sources."""
 from pathlib import Path
 
 import cartopy
@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from prepare_gpi import load_r2_maps, select_coupled_grid
+
 HERE = Path(__file__).resolve().parent
 OUTPUT = HERE / "outputs"
 FIGURE_TYPE = "response"  # response, dgpi, engpi, paper_check (archived Figure 7)
@@ -21,17 +23,18 @@ DPI = 600
 FONT = "Times New Roman"
 FONT_SIZE, TITLE_SIZE, BORDER = 10, 14, 0.75
 FIG_WIDTH = 183.0  # all layout dimensions below are millimetres
-LEFT, RIGHT, TOP, GAP_X = 15.0, 3.5, 7.5, 11.0
+LEFT, RIGHT, TOP, GAP_X = 11.5, 3.5, 7.5, 11.0
 LON_RANGE, LAT_RANGE = (-90, -10), (0, 35)
 LON_TICKS, LAT_TICKS = (-90,-10,30), (0,35,20)  # start, end, step
-MAP_MINOR_COUNT, GPI_MINOR_COUNT = 0, 0  # optional divisions; minor marks stay hidden
+MAP_MINOR_COUNT, GPI_MINOR_COUNT = 1, 0
+MAP_BORDER, MAP_MINOR_WIDTH, MAP_MINOR_LENGTH = 1.5, 1.25, 2.5
 SHOW_MAP_GRID = False  # retain the R2 map style
-CBAR_RATIO, CBAR_HEIGHT_RATIO, CBAR_GAP = 0.80, 0.06, 7.0
-ROW_GAP, VIOLIN_GAP, VIOLIN_HEIGHT = 14.5, 14.5, 49.0
-MAP_BOTTOM, VIOLIN_BOTTOM = 8.5, 14.0
+CBAR_RATIO, CBAR_ASPECT, CBAR_GAP = 1.0, 40.0, 7.0
+MAP_BOTTOM, MAP_ROW_EXTRA = 7.0, 6.0
+VIOLIN_GAP, VIOLIN_HEIGHT, VIOLIN_BOTTOM = 14.5, 49.0, 14.0
 RESPONSE_LEVELS = np.linspace(-1, 1, 11)
 ABSOLUTE_LEVELS = np.linspace(0, 5, 11)
-GPI_RANGE, GPI_TICKS = (1.0, 7.0), (1.0, 7.0, 1.0)
+GPI_RANGE, GPI_TICKS = (0.5, 5.5), (1.0, 5.0, 1.0)
 EXPERIMENT_COLORS = {"CTL": "#377EB8", "GGW": "#DE732C"}
 VIOLIN_WIDTH = 0.53
 MDR = (-70., -17.5, 10., 20.)
@@ -65,16 +68,16 @@ def make_map(fig, rect, cbar_rect, field, title, difference):
     ax.yaxis.set_major_formatter(LatitudeFormatter())
     for axis in (ax.xaxis,ax.yaxis):
         axis.set_minor_locator(AutoMinorLocator(MAP_MINOR_COUNT+1) if MAP_MINOR_COUNT else NullLocator())
-    ax.tick_params(which="major",bottom=True,left=True,top=False,right=False,
-                   length=4,pad=2,width=BORDER,direction="out")
-    ax.tick_params(which="minor",length=0)
+    ax.tick_params(which="major", bottom=True, left=True, top=False, right=False,
+                   length=5, pad=2, width=MAP_BORDER, direction="out")
+    ax.tick_params(which="minor", bottom=True, left=True, top=False, right=False,
+                   length=MAP_MINOR_LENGTH, width=MAP_MINOR_WIDTH, direction="out")
     if SHOW_MAP_GRID:
         ax.grid(which="major",color="0.6",linestyle="--",linewidth=0.5)
-    ax.set_title(title,loc="left",fontweight="bold",fontsize=TITLE_SIZE,pad=4)
-    ax.spines["geo"].set_linewidth(BORDER)
-    cax=fig.add_axes(cbar_rect)
-    label_ticks=[-0.8,-0.4,0,0.4,0.8] if difference else np.arange(6)
-    cbar=fig.colorbar(filled,cax=cax,orientation="horizontal",ticks=label_ticks,extend="both")
+    ax.set_title(title, loc="left", fontweight="bold", fontsize=TITLE_SIZE, pad=5)
+    ax.spines["geo"].set_linewidth(MAP_BORDER)
+    cax = fig.add_axes(cbar_rect)
+    cbar = fig.colorbar(filled, cax=cax, orientation="horizontal", extend="both", spacing="uniform")
     cbar.outline.set_linewidth(BORDER)
     cax.tick_params(which="major",length=2,pad=1.5,width=BORDER,top=False,bottom=True)
     cax.tick_params(which="minor",length=0)
@@ -138,7 +141,8 @@ def draw_violins(ax, annual, statistics):
               columnspacing=1.0,handlelength=1.25,handletextpad=0.35,borderaxespad=0,
               facecolor="white",frameon=False)
     ax.set_xlim(pair_centres[0,0]-0.9, pair_centres[-1,-1]+0.9)
-    ax.set_xticks(pair_centres.ravel(), labels=configurations*len(indexes))
+    labels = ("Uncoupled (JAS)", "Coupled (JJA)")
+    ax.set_xticks(pair_centres.ravel(), labels=labels*len(indexes))
     ax.set_ylim(*GPI_RANGE)
     ax.set_yticks(ticks(GPI_TICKS))
     ax.yaxis.set_minor_locator(AutoMinorLocator(GPI_MINOR_COUNT+1) if GPI_MINOR_COUNT else NullLocator())
@@ -151,29 +155,44 @@ def draw_violins(ax, annual, statistics):
     ax.set_title("(g) MDR-mean GPI",loc="left",fontsize=TITLE_SIZE,fontweight="bold",pad=5)
 
 
-def map_panels(annual):
-    means=annual[["dgpi","engpi"]].mean("year_index",skipna=False)
-    delta=means.sel(experiment="GGW")-means.sel(experiment="CTL")
-    if FIGURE_TYPE=="response":
-        panels=[]
-        for mode,letters in [("Uncoupled","ab"),("Coupled","cd")]:
-            for index,letter in zip(["dgpi","engpi"],letters):
-                panels.append((delta[index].sel(configuration=mode),
-                               f"({letter}) {mode} {index.upper()} (GGW-CTL)",True))
-        for index,letter,operation in [("dgpi","e","c-a"),("engpi","f","d-b")]:
-            panel=delta[index].sel(configuration="Coupled")-delta[index].sel(configuration="Uncoupled")
-            panels.append((panel,f"({letter}) {index.upper()} Diff ({operation})",True))
-        return panels
-    if FIGURE_TYPE in ("dgpi","engpi"):
-        return [(means[FIGURE_TYPE].sel(configuration=mode,experiment=exp),f"({letter}) {mode} {exp}",False)
-                for letter,(mode,exp) in zip("abcd",[("Coupled","CTL"),("Coupled","GGW"),("Uncoupled","CTL"),("Uncoupled","GGW")])]
-    if FIGURE_TYPE=="paper_check":
-        ref=xr.load_dataset(HERE.parent/"figure7"/"F07_gpi_and_environmental_contributions.nc")
-        return [(ref[key],f"({letter}) {key.split('_')[0].upper()} {label}",diff) for key,letter,label,diff in
-                [("dgpi_ctrl","a","Climatology",False),("engpi_ctrl","b","Climatology",False),
-                 ("dgpi_diff","c","Difference",True),("engpi_diff","d","Difference",True)]]
-    raise ValueError(f"Unknown FIGURE_TYPE: {FIGURE_TYPE}")
+def map_panels():
+    if FIGURE_TYPE == "paper_check":
+        ref = xr.load_dataset(HERE.parent/"figure7"/"F07_gpi_and_environmental_contributions.nc")
+        return [(ref[key], f"({letter}) {key.split('_')[0].upper()} {label}", difference)
+                for key, letter, label, difference in [
+                    ("dgpi_ctrl", "a", "Climatology", False),
+                    ("engpi_ctrl", "b", "Climatology", False),
+                    ("dgpi_diff", "c", "Difference", True),
+                    ("engpi_diff", "d", "Difference", True),
+                ]]
 
+    coupled, uncoupled = load_r2_maps()
+    if FIGURE_TYPE == "response":
+        panels = []
+        for index, letter in zip(("dgpi", "engpi"), "ab"):
+            response = uncoupled[f"{index}_noncoupled_response"]
+            panels.append((response, f"({letter}) Uncoupled {index.upper()} (GGW-CTL)", True))
+        for index, letter in zip(("dgpi", "engpi"), "cd"):
+            response = coupled[f"{index}_diff"].reset_coords(drop=True)
+            panels.append((response, f"({letter}) Coupled {index.upper()} (GGW-CTL)", True))
+        for index, letter, operation in [("dgpi", "e", "c-a"), ("engpi", "f", "d-b")]:
+            uncoupled_response = uncoupled[f"{index}_noncoupled_response"]
+            coupled_response = select_coupled_grid(coupled[f"{index}_diff"], uncoupled_response)
+            response = coupled_response - uncoupled_response
+            panels.append((response, f"({letter}) {index.upper()} Diff ({operation})", True))
+        return panels
+
+    if FIGURE_TYPE in ("dgpi", "engpi"):
+        index = FIGURE_TYPE
+        ctl = coupled[f"{index}_ctrl"].reset_coords(drop=True)
+        ggw = ctl.astype("float64") + coupled[f"{index}_diff"].reset_coords(drop=True).astype("float64")
+        return [
+            (ctl, "(a) Coupled CTL", False),
+            (ggw, "(b) Coupled GGW", False),
+            (uncoupled[f"{index}_noncoupled_ctl"], "(c) Uncoupled CTL", False),
+            (uncoupled[f"{index}_noncoupled_ggw"], "(d) Uncoupled GGW", False),
+        ]
+    raise ValueError(f"Unknown FIGURE_TYPE: {FIGURE_TYPE}")
 
 def main():
     cartopy.config["data_dir"]=HERE.parent/"map_data"
@@ -183,15 +202,12 @@ def main():
                          "axes.labelsize":FONT_SIZE,"xtick.labelsize":FONT_SIZE,"ytick.labelsize":FONT_SIZE,
                          "legend.fontsize":FONT_SIZE,"legend.frameon":False,"pdf.fonttype":42,"svg.fonttype":"none",
                          "axes.facecolor":"white","figure.facecolor":"white","axes.linewidth":BORDER})
-    ds=xr.load_dataset(HERE/"F08_JAS_annual_gpi.nc")
-    if ds.attrs["rh_hpa"]!=600 or ds.attrs["months"]!="7,8,9":
-        raise ValueError("The published comparison requires 600 hPa RH and physical JAS")
-    panels=map_panels(ds)
+    panels = map_panels()
     nrows=len(panels)//2
     width=(FIG_WIDTH-LEFT-RIGHT-GAP_X)/2
     height=width*(LAT_RANGE[1]-LAT_RANGE[0])/(LON_RANGE[1]-LON_RANGE[0])
-    cbar_height=CBAR_HEIGHT_RATIO*height
-    row=height+CBAR_GAP+cbar_height+ROW_GAP
+    cbar_height = width * CBAR_RATIO / CBAR_ASPECT
+    row = height + CBAR_GAP + cbar_height + MAP_BOTTOM + MAP_ROW_EXTRA
     show_violins = FIGURE_TYPE == "response"
     extra = VIOLIN_GAP + VIOLIN_HEIGHT if show_violins else 0
     bottom_margin = VIOLIN_BOTTOM if show_violins else MAP_BOTTOM
