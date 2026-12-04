@@ -20,6 +20,6 @@ Both indices are evaluated for each physical calendar month before the three mon
 
 ## Figure 7 provenance
 
-Figure 7 retains its R2 source data. A numerical reconstruction against monthly source fields identifies 600 hPa relative humidity and an exponent of 3.3 for the DGPI vertical-motion term. The historical time-coordinate filter selects the physical months June–August on the end-stamped monthly files. Figure 8 uses the same index definitions with physical July–September in all panels. [Figure 7 inputs](figure7/F07_gpi_and_environmental_contributions.nc)
+Figure 7 retains its R2 source data. A numerical reconstruction against monthly source fields identifies 600 hPa relative humidity and an exponent of 3.3 for the DGPI vertical-motion term. The historical time-coordinate filter selects the physical months June–August on the end-stamped monthly files. Figure 8 uses the same index definitions with physical July–September in all panels. In the archived Fig. 7(f), the Total bar (0.17243) equals the response averaged over all 421 valid map cells. For the same historical response the mean over the 129 MDR cells is 0.41101. Fig. 8(g) uses only the MDR for both indices. [Figure 7 inputs](figure7/F07_gpi_and_environmental_contributions.nc)
 
 The remaining figures use their v3.5 source files. Figure S4 uses the 850/200 hPa wind panels, Figure S7(b) gives basin-wide AEW frequency, and Figure S8 shows the dust aerosol optical depth response.
