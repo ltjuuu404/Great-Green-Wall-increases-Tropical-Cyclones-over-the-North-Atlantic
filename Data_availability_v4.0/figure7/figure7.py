@@ -1,22 +1,8 @@
-
-# Package portability setup: local paths and interactive display; plot parameters retained.
-from pathlib import Path as _PackagePath
-import os as _package_os
-import matplotlib as _package_mpl
-# Keep an interactive IDE backend; recover if an earlier run selected Agg.
-if _package_mpl.get_backend().lower() == "agg":
-    _package_mpl.use("TkAgg")
-_package_here = _PackagePath(__file__).resolve().parent
-_package_os.chdir(_package_here)
-_package_output = _package_here / "outputs"
-_package_output.mkdir(exist_ok=True)
-import cartopy as _package_cartopy
-_package_map_dir = str(_package_here.parent / "map_data")
-_package_cartopy.config["data_dir"] = _package_map_dir
-_package_cartopy.config["pre_existing_data_dir"] = _package_map_dir
-
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+from pathlib import Path
+
+import cartopy
 import xarray as xr
 import numpy as np
 import matplotlib.pyplot as plt
@@ -27,12 +13,14 @@ import matplotlib.ticker as mticker
 import matplotlib.patches as mpatches
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 import os
-from pathlib import Path
 
 # Configuration
 # Point to the pre-processed file with ocean mask applied
-DATA_FILE = Path(__file__).resolve().parent / "F07_gpi_and_environmental_contributions.nc"
-OUT_FILE = "outputs/figure7.svg"
+HERE = Path(__file__).resolve().parent
+DATA_FILE = HERE / "F07_gpi_and_environmental_contributions.nc"
+OUT_FILE = HERE / "outputs" / "figure7.svg"
+BASEMAPS = HERE.parent / "map_data"
+cartopy.config.update(data_dir=BASEMAPS, pre_existing_data_dir=BASEMAPS)
 
 # Plotting Region
 PLOT_LON_MIN, PLOT_LON_MAX = -90, -10
@@ -314,7 +302,7 @@ def main():
     ax5.set_xticks(x_engpi)
     ax5.set_xticklabels(labels_engpi, rotation=45, ha='right')
     ax5.set_title("(f) ENGPI Decomposition", loc='left', fontsize=FONT_SIZE+2, fontweight='bold')
-    ax5.set_ylim(-0.01, 0.2)
+    ax5.set_ylim(ymin, ymax)
     
     # Style Bar Axes
     for ax in [ax4, ax5]:
@@ -324,9 +312,10 @@ def main():
         ax.tick_params(axis='both', direction='out', length=TICK_LENGTH_MAJOR, width=AXES_FRAME_LINEWIDTH)
     
     plt.tight_layout()
+    OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(OUT_FILE, dpi=600)
     print(f"Saved figure to {OUT_FILE}")
-    plt.show(block=True)
+    plt.show()
 
 if __name__ == "__main__":
     main()

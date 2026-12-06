@@ -1,4 +1,4 @@
-"""Rebuild the MDR annual series for the archived R2 Figure 8."""
+"""Rebuild Figure 8 MDR statistics against the restored Figure 7 reference."""
 from pathlib import Path
 
 import numpy as np
@@ -7,6 +7,7 @@ import xarray as xr
 from scipy.stats import t
 
 HERE = Path(__file__).resolve().parent
+FIGURE7_REFERENCE = HERE.parent / "figure7" / "F07_gpi_and_environmental_contributions.nc"
 MDR = dict(lon=slice(-70.0, -17.5), lat=slice(10.0, 20.0))
 MONTHS = {"Uncoupled": (7, 8, 9), "Coupled": (6, 7, 8)}
 TERMS_FILES = {
@@ -17,7 +18,7 @@ INDICES = ("dgpi", "engpi")
 
 
 def load_r2_maps():
-    coupled = xr.load_dataset(HERE / "F08_coupled_gpi_reference.nc")
+    coupled = xr.load_dataset(FIGURE7_REFERENCE)
     uncoupled = xr.load_dataset(HERE / "F08_gpi_experiment_inputs.nc")
     return coupled, uncoupled
 
@@ -142,9 +143,21 @@ def main():
         coupled_season="Physical June–August; legacy end-stamped July–September selection",
         uncoupled_season="Physical July–September selected from the averaging intervals",
         aggregation="Equal average of the three monthly indices, then equal weights over the R2 MDR ocean cells",
-        mask="Common valid ocean cells from archived R2 maps on the comparison grid",
+        mask="Common valid ocean cells from the restored Figure 7 and uncoupled maps on the comparison grid",
+        coupled_map_reference="../figure7/F07_gpi_and_environmental_contributions.nc",
     )
     series, stats = summarize(ds)
+    rows = stats.set_index(["index", "contrast"])
+    for index in INDICES:
+        region = ds[f"{index}_mask"].sel(**MDR)
+        if int(region.sum()) != 129:
+            raise ValueError(f"Expected 129 common MDR ocean grid cells for {index.upper()}")
+        reference_diff = select_coupled_grid(coupled[f"{index}_diff"], uncoupled).sel(**MDR)
+        total = float(reference_diff.where(region).mean())
+        if index == "engpi":
+            np.testing.assert_allclose(total, float(coupled.engpi_total_diff), atol=1e-7, rtol=0)
+        estimate = rows.loc[(index.upper(), "Coupled"), "estimate"]
+        np.testing.assert_allclose(estimate, total, atol=1e-7, rtol=0)
     ds.to_netcdf(HERE / "F08_R2_annual_gpi.nc",
                  encoding={name: {"zlib": True, "complevel": 3} for name in INDICES})
     series.to_csv(HERE / "F08_MDR_annual_gpi.csv", index=False, float_format="%.12g")

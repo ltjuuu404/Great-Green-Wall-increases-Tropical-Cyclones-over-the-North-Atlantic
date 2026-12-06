@@ -2,7 +2,7 @@
 
 This repository provides processed figure-ready data and Python plotting scripts for the manuscript and its Supplementary Information.
 
-The current figure source-data package is [Data Availability v4.0](Data_availability_v4.0/README.md), covering Figures 1–11 and S1–S8. Figure 8 reproduces the six R2 maps of DGPI and ENGPI and adds annual MDR violin plots for the seasons used in the maps. The [figure manifest](Data_availability_v4.0/manifest.csv) lists the inputs and plotting scripts.
+The current figure source-data package is [Data Availability v4.0](Data_availability_v4.0/README.md), covering Figures 1–11 and S1–S8. Figure 7 reproduces the November 8 reference figure. Figure 8 uses the same coupled GPI fields and reports MDR-mean DGPI and ENGPI responses for both experimental configurations. The [figure manifest](Data_availability_v4.0/manifest.csv) lists the inputs and plotting scripts.
 
 The [v3.5 package](Data_availability_v3.5/README.md) archives the November 2026 R2 figures.
 
