@@ -3,7 +3,7 @@ Figure 1,figure1/figure1.py,F01_vegetation_and_isohyets.nc,
 Figure 2,figure2/figure2.py,F02_tc_genesis_validation.nc,
 Figure 3,figure3/figure3.py,F03_moist_static_energy.nc,
 Figure 4,figure4/figure4.py,F04_ocean_atmosphere_response.nc,Six-panel archived version with the original colour scales
-Figure 5,figure5/figure5.py,F05_vorticity_and_wind_850hPa.nc | F05_omega_and_wind_500hPa.nc | F05_relative_humidity_600hPa.nc | F05_wind_200hPa_and_vertical_shear.nc,"Archived 600 hPa relative-humidity figure, with the four matching input grids"
+Figure 5,figure5/figure5.py,F05_vorticity_and_wind_850hPa.nc | F05_omega_and_wind_500hPa.nc | F05_relative_humidity_600hPa.nc | F05_wind_200hPa_and_vertical_shear.nc,"Archived 600 hPa relative-humidity figure, with the four matching input grids. Longitude labels use geographic coordinates. The MDR boxes span 70°W–17.5°W and 10°–20°N."
 Figure 6,figure6/figure6.py,F06_jas_tc_genesis_significance.nc,Significance hatching in panel (c)
 Figure 7,figure7/figure7.py,F07_gpi_and_environmental_contributions.nc,Restored November 8 reference manuscript figure. RH at 700 hPa and original MDR contributions.
 Figure 8,figure8/figure8.py,../figure7/F07_gpi_and_environmental_contributions.nc | F08_gpi_experiment_inputs.nc | F08_MDR_annual_gpi.csv | F08_MDR_response_statistics.csv | F08_R2_annual_gpi.nc | F08_coupled_JJA_monthly_terms.nc | F08_uncoupled_JAS_monthly_terms.nc,Six archived maps and Figure 7-matched MDR response bars. ENGPI uses RH at 700 hPa.
