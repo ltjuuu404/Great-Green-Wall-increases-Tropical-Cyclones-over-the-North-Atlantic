@@ -24,7 +24,6 @@ logging.getLogger("matplotlib").setLevel(logging.ERROR)
 try:
     import cartopy.crs as ccrs
     import cartopy.feature as cfeature
-    from cartopy.mpl.ticker import LongitudeFormatter
     import cartopy
     cartopy.config["pre_existing_data_dir"] = Path(__file__).resolve().parents[1] / "map_data"
     CARTOPY_AVAILABLE = True
@@ -39,8 +38,6 @@ processed_dir = Path(__file__).resolve().parent
 lat_min, lat_max = -10., 50.
 lon_min, lon_max = -100., 60.
 central_lon = -10.0
-MDR_WEST, MDR_EAST = -70.0, -17.5
-MDR_SOUTH, MDR_NORTH = 10.0, 20.0
 SELECT_ROWS = [1, 2, 3, 4] # Corresponds to the four nc files
 
 figsize = (6, 100)  # Increase height for 4 rows
@@ -376,7 +373,7 @@ def main():
                     if minor_yticks.size:
                         ax.set_yticks(minor_yticks, minor=True, crs=ccrs.PlateCarree())
 
-                    ax.xaxis.set_major_formatter(LongitudeFormatter())
+                    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda x, pos: format_lon_label(x)))
                     ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda y, pos: format_lat_label(y)))
 
                     ax.tick_params(axis='x', which='major', direction='out',
@@ -544,8 +541,9 @@ def main():
                     print("hatch issue:", e)
 
             try:
+                box_x, box_y, box_w, box_h = -70, 10, 52.5, 10
                 rect_box = Rectangle(
-                    (MDR_WEST, MDR_SOUTH), MDR_EAST - MDR_WEST, MDR_NORTH - MDR_SOUTH,
+                    (box_x, box_y), box_w, box_h,
                     linewidth=2.0, edgecolor='black', facecolor='none',
                     transform=ccrs.PlateCarree() if CARTOPY_AVAILABLE else None,
                     zorder=10
